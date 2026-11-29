@@ -28,7 +28,10 @@ export interface Ticket {
 }
 
 export class RequestError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly detail?: string,
+  ) {
     super(`ResolveOps request failed (${status})`)
   }
 }
@@ -47,7 +50,13 @@ async function request<T>(
     cache: 'no-store',
     signal: AbortSignal.timeout(20_000),
   })
-  if (!response.ok) throw new RequestError(response.status)
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null)
+    const detail = payload && typeof payload === 'object' && 'detail' in payload
+      ? payload.detail
+      : undefined
+    throw new RequestError(response.status, typeof detail === 'string' ? detail : undefined)
+  }
   return (await response.json()) as T
 }
 

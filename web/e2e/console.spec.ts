@@ -13,6 +13,7 @@ test('runs an eligible refund, restores it, and records approval', async ({ page
   await expect(page.getByText('₹499.00', { exact: true })).toBeVisible()
   await expect(page.getByText('Read refund policy', { exact: true })).toBeVisible()
   await expect(page.getByText('Record mock refund', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Run ticket' })).toBeDisabled()
 
   await page.reload()
   await expect(pending).toBeVisible()
@@ -22,6 +23,12 @@ test('runs an eligible refund, restores it, and records approval', async ({ page
   await expect(page.getByRole('button', { name: 'Approve mock refund' })).toHaveCount(0)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Mock refund recorded' })).toBeVisible()
+  await page.getByRole('button', { name: 'New demo' }).click()
+  await expect(page.getByRole('heading', { name: 'Ready for a ticket' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Run ticket' })).toBeFocused()
+  await page.getByRole('button', { name: 'Run ticket' }).click()
+  await page.getByRole('button', { name: 'Reject', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Refund proposal rejected' })).toBeVisible()
   expect(consoleErrors).toEqual([])
 })
 
@@ -90,4 +97,22 @@ test('reads the saved decision after a conflicting response without repeating ap
   await expect(page.getByRole('heading', { name: 'Mock refund recorded' })).toBeVisible()
   await expect(page.getByText('The latest saved decision is shown below.')).toBeVisible()
   expect(submitted).toBe(1)
+})
+
+test('shows the right recovery when session or minute limits are reached', async ({ page }) => {
+  await page.goto('/')
+  await page.route('**/sessions', async (route) => {
+    await route.fulfill({ status: 429, json: { detail: 'demo_rate_limit' } })
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Run ticket' }).click()
+  await expect(page.getByText('The demo is busy. Try again in a minute.')).toBeVisible()
+
+  await page.route('**/tickets', async (route) => {
+    await route.fulfill({ status: 429, json: { detail: 'demo_session_limit' } })
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Run ticket' }).click()
+  await expect(page.getByText('This demo session reached its limit.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'New demo' }).click()
+  await page.getByRole('button', { name: 'Run ticket' }).click()
+  await expect(page.getByRole('heading', { name: 'Refund needs approval' })).toBeVisible()
 })

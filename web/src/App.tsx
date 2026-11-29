@@ -165,8 +165,9 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(currentTheme)
   const [selection, setSelection] = useState(0)
   const [section, setSection] = useState(() => location.hash === '#evidence' ? 'evidence' : 'console')
-  const { ticket, activity, problem, uncertain, heading, run, decide, refresh } = useWorkspace()
+  const { ticket, activity, problem, uncertain, heading, run, decide, refresh, reset, hasSession } = useWorkspace()
   const scenario = scenarios[selection] ?? scenarios[0]
+  const pending = ticket?.status === 'pending_approval'
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -205,6 +206,20 @@ export function App() {
           </div>
           <div className="utilities">
             <span className="demo-label"><span aria-hidden="true" /> Synthetic data</span>
+            {hasSession && (
+              <button
+                type="button"
+                className="button outline reset-demo"
+                disabled={Boolean(activity)}
+                onClick={() => {
+                  reset()
+                  setSelection(0)
+                  document.getElementById('run-ticket')?.focus()
+                }}
+              >
+                <RotateCcw size={16} /> New demo
+              </button>
+            )}
             <button
               className="theme-toggle"
               type="button"
@@ -248,9 +263,15 @@ export function App() {
                 ))}
               </fieldset>
               <div className="ticket-preview"><span>Ticket text</span><code>{scenario.text}</code></div>
-              <button className={`button run ${ticket?.status === 'pending_approval' ? 'secondary' : 'primary'}`} disabled={Boolean(activity)}>
+              <button
+                id="run-ticket"
+                className={`button run ${pending ? 'secondary' : 'primary'}`}
+                disabled={Boolean(activity) || pending}
+                aria-describedby={pending ? 'pending-guidance' : undefined}
+              >
                 {activity === 'running' ? 'Running ticket…' : 'Run ticket'}
               </button>
+              {pending && <p id="pending-guidance" className="pending-guidance">Decide this refund before running another ticket.</p>}
             </form>
             <div className="parcel-scene"><img src={parcel} alt="" width="720" height="360" /></div>
           </section>

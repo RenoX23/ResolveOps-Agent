@@ -25,7 +25,9 @@ function remember(value: Workspace | null) {
 
 function explain(error: unknown) {
   if (error instanceof RequestError && error.status === 429) {
-    return 'This demo has reached its request limit. Give it a moment, then try again.'
+    return error.detail === 'demo_session_limit'
+      ? 'This demo session reached its limit. Start a new demo to continue.'
+      : 'The demo is busy. Try again in a minute.'
   }
   return 'ResolveOps could not reach the demo service. Please try again.'
 }
@@ -90,7 +92,7 @@ export function useWorkspace() {
   }, [ticket])
 
   async function run(text: string) {
-    if (lock.current || activity) return
+    if (lock.current || activity || ticket?.status === 'pending_approval') return
     lock.current = true
     setActivity('running')
     setProblem('')
@@ -163,5 +165,16 @@ export function useWorkspace() {
     }
   }
 
-  return { ticket, activity, problem, uncertain, heading, run, decide, refresh }
+  function reset() {
+    if (lock.current || activity) return
+    save(null)
+    setTicket(null)
+    setProblem('')
+    setUncertain(false)
+  }
+
+  return {
+    ticket, activity, problem, uncertain, heading, run, decide, refresh, reset,
+    hasSession: workspace !== null,
+  }
 }

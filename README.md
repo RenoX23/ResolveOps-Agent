@@ -29,7 +29,8 @@ docker compose up --build --wait
 Open `http://localhost:8000`. Choose **Refund review**, run the ticket,
 and inspect the receipt before approving or rejecting. Other presets cover
 delivery status, policy denial, and escalation. The console handles synthetic
-data and simulated refunds. See the [deployment runbook](docs/deployment.md)
+data and simulated refunds. Use **New demo** to try the other decision in a
+fresh session. See the [deployment runbook](docs/deployment.md)
 for volume upgrades, configuration, and public hosting.
 
 ## Database setup
