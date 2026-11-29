@@ -34,7 +34,7 @@ class TicketState(TypedDict, total=False):
     status: Status
     reason: str
     order_id: int
-    order_status: OrderStatus
+    order_status: OrderStatus | None
     amount_paise: int | None
     policy_version: int
     decision: Decision
@@ -128,22 +128,27 @@ def build_workflow(
             connection, session_id=session_id, order_id=order_id, lock=True
         )
         policy = read_refund_policy(connection, version=version, lock=True)
+        evidence: TicketState = {
+            "order_status": order.status if order is not None else None
+        }
         if order is None or policy is None:
             return {
                 "status": "escalated",
                 "decision": choice,
                 "reason": "evidence_unavailable",
                 "amount_paise": None,
+                **evidence,
             }
         current = evaluate_refund(order, policy, now=clock())
         if current.outcome != "propose":
-            return {**_policy_state(current), "decision": choice}
+            return {**_policy_state(current), "decision": choice, **evidence}
         if current.amount_paise != state["amount_paise"]:
             return {
                 "status": "escalated",
                 "decision": choice,
                 "reason": "approval_amount_changed",
                 "amount_paise": None,
+                **evidence,
             }
         inserted = connection.execute(
             """
@@ -161,8 +166,14 @@ def build_workflow(
                 "decision": choice,
                 "reason": "refund_recorded",
                 "amount_paise": None,
+                **evidence,
             }
-        return {"status": "refunded", "decision": choice, "reason": "operator_approved"}
+        return {
+            "status": "refunded",
+            "decision": choice,
+            "reason": "operator_approved",
+            **evidence,
+        }
 
     graph: StateGraph[TicketState, None, TicketState, TicketState] = StateGraph(
         TicketState, input_schema=TicketState, output_schema=TicketState

@@ -208,7 +208,16 @@ def test_checkpoint_failure_rolls_back_ledger(
     assert ledger_count(dsn, ticket) == 1
 
 
-def test_approval_cannot_apply_changed_amount(api: TestClient, dsn: str) -> None:
+@pytest.mark.parametrize(
+    ("change", "reason", "order_status"),
+    [
+        ("amount", "approval_amount_changed", "delivered"),
+        ("delivery", "awaiting_delivery", "shipped"),
+    ],
+)
+def test_approval_revalidates_order_evidence(
+    api: TestClient, dsn: str, change: str, reason: str, order_status: str
+) -> None:
     with psycopg.connect(dsn) as connection:
         inserted = connection.execute(
             """
@@ -226,17 +235,26 @@ def test_approval_cannot_apply_changed_amount(api: TestClient, dsn: str) -> None
     )
     assert pending.status_code == 201
     assert pending.json()["status"] == "pending_approval"
+    assert pending.json()["order_status"] == "delivered"
     ticket = str(pending.json()["ticket_id"])
     with psycopg.connect(dsn) as connection:
-        connection.execute(
-            "UPDATE orders SET paid_amount_paise = 50000 WHERE id = %s", (order_id,)
-        )
+        if change == "amount":
+            connection.execute(
+                "UPDATE orders SET paid_amount_paise = 50000 WHERE id = %s", (order_id,)
+            )
+        else:
+            connection.execute(
+                "UPDATE orders SET status = 'shipped', delivered_at = NULL WHERE id = %s",
+                (order_id,),
+            )
     approved = api.post(
         f"/tickets/{ticket}/decision", headers=headers, json={"decision": "approve"}
     )
     assert approved.status_code == 200
     assert approved.json()["status"] == "escalated"
-    assert approved.json()["reason"] == "approval_amount_changed"
+    assert approved.json()["reason"] == reason
+    assert approved.json()["order_status"] == order_status
+    assert api.get(f"/tickets/{ticket}", headers=headers).json() == approved.json()
     assert ledger_count(dsn, ticket) == 0
 
 
