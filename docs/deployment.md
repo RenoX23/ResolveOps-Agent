@@ -34,27 +34,33 @@ to exercise the same request boundaries as the release.
    string from the database dashboard and disable pooling for this string.
    Keep TLS enabled, such as with `sslmode=require`.
    Startup migration locks are scoped to a database session.
-2. Verify that `main` points at the audited candidate. In Render, create a
-   Blueprint from `RenoX23/ResolveOps-Agent` and set `RESOLVEOPS_DSN` in the
-   secret field.
-   Use the Docker runtime defined in `render.yaml`. The startup step applies
-   each migration once, then starts the console and API. Automatic deploys are
-   disabled. For later releases, use **Manual Deploy → Deploy a specific
-   commit** and select the audited revision. [Render deploy controls](https://render.com/docs/deploys#deploying-a-specific-commit)
-3. After deployment, check `/health` and open the assigned URL. Run a status
-   lookup, approve and reject in separate browser sessions, inspect the trace,
+2. Set `RESOLVEOPS_DSN` in your local process and initialize the empty
+   PostgreSQL database from the repo root. The migration command is idempotent.
+
+   ```sh
+   PYTHONPATH=src python -m resolveops.bootstrap db/init
+   ```
+
+3. Import the audited revision of `RenoX23/ResolveOps-Agent` into Vercel.
+   Use the repository root, Node.js 24, and the FastAPI preset. In Vercel
+   project settings add `RESOLVEOPS_DSN` as a sensitive environment variable
+   for the target deployment. The configured build compiles the console and
+   packages it alongside `src/app.py`. Keep Preview disconnected from the
+   production database or provision a separate database for it.
+   [Vercel FastAPI deployment](https://vercel.com/docs/frameworks/backend/fastapi)
+4. After deployment, check `/health` and open the assigned URL. Run a status
+   lookup, approve a refund, use **New demo** to try rejection, inspect the trace,
    verify reload recovery, and confirm the public route rejects off-preset
    submissions. Record the deployed commit and verified URL with the release.
 
-The configured free web service sleeps after periods of inactivity, so the
-first visit can take longer. Use a dedicated durable database for the demo.
-Render's free PostgreSQL database expires after 30 days. [Render free service limits](https://render.com/docs/free)
+Vercel runs the application on its Python runtime. PostgreSQL remains the
+source of truth for pending approvals, session limits, and ledger entries.
 
 Public writes are limited to 12 new sessions per database minute and 20
 ticket submissions plus 20 decision attempts per demo session. A demo
 session expires after 24 hours. Monitor database storage as usage grows.
 
-For rollback, redeploy the previous known-good image revision. This release's
+For rollback, restore the previous known-good Vercel deployment. This release's
 schema upgrade is additive. Leave the schema in place to preserve pending
 decisions and ledger records. If the app fails readiness, check the deploy log
 and verify that the database role can initialize the isolated schema.
