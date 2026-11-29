@@ -1,3 +1,21 @@
+[project]
+name = "resolveops-agent"
+version = "0.1.0"
+requires-python = ">=3.11"
+# Vercel installs project metadata; Docker still uses requirements.txt.
+dependencies = [
+  "fastapi==0.165.0",
+  "httpx2==2.16.2",
+  "langchain-core==1.8.5",
+  "langgraph==1.2.24",
+  "langgraph-checkpoint==4.3.2",
+  "langgraph-checkpoint-postgres==3.2.1",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "typing-extensions==4.16.0",
+  "uvicorn==0.55.0",
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
