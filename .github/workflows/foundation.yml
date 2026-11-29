@@ -1,4 +1,4 @@
-name: Database foundation
+name: ResolveOps checks
 
 on: [push, pull_request]
 
@@ -8,14 +8,27 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm exec -- playwright install --with-deps chromium
+        working-directory: web
       - run: docker compose config --quiet
       - run: docker compose up -d --wait
       - run: docker compose exec -T db psql -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /checks/verify.sql
+      - run: npm run test:e2e
+        working-directory: web
       - if: failure()
-        run: docker compose logs --no-color db
+        run: docker compose logs --no-color
 
   backend:
     runs-on: ubuntu-latest

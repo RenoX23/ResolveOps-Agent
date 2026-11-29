@@ -1,1 +1,2 @@
 evals/*.json text eol=lf
+container/*.sh text eol=lf
