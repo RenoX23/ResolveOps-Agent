@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:17.12-trixie
+    environment:
+      POSTGRES_DB: resolveops
+      POSTGRES_USER: resolveops
+      POSTGRES_PASSWORD: local-demo-only
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/checks:/checks:ro
+    healthcheck:
+      # TCP becomes available after the initialization scripts finish.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "resolveops", "-d", "resolveops"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:
