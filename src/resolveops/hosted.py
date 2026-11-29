@@ -32,11 +32,27 @@ _SCHEMA: Final = {
     "required": ["kind", "order_id"],
     "additionalProperties": False,
 }
-_REFERENCE = re.compile(
-    r"(?:\border(?:\s+(?:id|number))?\s*[:#]?\s*|#\s*)([0-9]{1,10})(?![0-9])",
-    re.IGNORECASE,
+_PREFIX = r"(?:\border(?:\s+(?:id|number))?\s*[:#]?\s*|#\s*)"
+_ID = r"([0-9]{1,10})(?![0-9])"
+_SEPARATOR = r"\s*(?:[,/]|\bor\b|\band\b)\s*"
+_REFERENCE = re.compile(_PREFIX + _ID, re.IGNORECASE)
+_BEFORE_REFERENCE = re.compile(
+    r"(?<![0-9])" + _ID + _SEPARATOR + r"(?=" + _PREFIX + _ID + ")", re.IGNORECASE
 )
-TokenCount = Annotated[int, Field(ge=0)]
+_AFTER_REFERENCE = re.compile(_SEPARATOR + _ID, re.IGNORECASE)
+TokenCount = Annotated[int, Field(ge=0, le=1_000_000)]
+
+
+def _referenced_orders(text: str) -> set[int]:
+    references: set[int] = set()
+    for match in _REFERENCE.finditer(text):
+        references.add(int(match[1]))
+        end = match.end()
+        while alternative := _AFTER_REFERENCE.match(text, end):
+            references.add(int(alternative[1]))
+            end = alternative.end()
+    references.update(int(match[1]) for match in _BEFORE_REFERENCE.finditer(text))
+    return references
 
 
 class _Usage(BaseModel):
@@ -135,7 +151,7 @@ class GroqExtractor:
         except ValidationError:
             return HostedExtraction(None, MODEL, "invalid_extraction", usage)
         if intent.order_id is not None:
-            references = {int(number) for number in _REFERENCE.findall(text)}
+            references = _referenced_orders(text)
             if not references:
                 try:
                     preset = Intent.model_validate(extract_preset(text))

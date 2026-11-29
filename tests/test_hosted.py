@@ -108,7 +108,15 @@ def test_total_deadline_cancels_inflight_request(
     assert cancelled
 
 
-@pytest.mark.parametrize("text", ["I paid 1001 rupees", "Refund order 1001 or #1002"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I paid 1001 rupees",
+        "Refund order 1001 or #1002",
+        "I am unsure if it was order 1001 or 1002. Where is it?",
+        "It may be 1002 or order 1001.",
+    ],
+)
 def test_number_without_unique_order_reference_cannot_select_order(text: str) -> None:
     transport = httpx2.MockTransport(
         lambda request: httpx2.Response(
