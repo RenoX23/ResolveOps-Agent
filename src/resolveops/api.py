@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 from secrets import token_urlsafe
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -25,6 +26,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from resolveops.hosted import GroqExtractor
 from resolveops.intake import MAX_TICKET_CHARS, Extractor, extract_preset, interpret
 from resolveops.policy import OrderStatus
+from resolveops.public_demo import (
+    PRESETS,
+    reserve_public_action,
+    reserve_public_session,
+    serve_console,
+)
 from resolveops.telemetry import TraceEvent
 from resolveops.workflow import Decision, Status, build_workflow
 
@@ -122,10 +129,17 @@ def create_app(
     *,
     extractor: Extractor | None = None,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    public_demo: bool = False,
 ) -> FastAPI:
     database = dsn or os.environ.get("RESOLVEOPS_DSN")
     if not database:
         raise RuntimeError("Set RESOLVEOPS_DSN to an initialized PostgreSQL database")
+    public_demo = public_demo or os.environ.get("RESOLVEOPS_PUBLIC_DEMO") == "1"
+    if public_demo and (
+        extractor is not None
+        or os.environ.get("RESOLVEOPS_INTAKE", "preset") != "preset"
+    ):
+        raise RuntimeError("Public demo mode requires preset intake")
     run_extractor = extractor if extractor is not None else _configured_extractor()
 
     def connect() -> Connection[DictRow]:
@@ -141,12 +155,16 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         with connect() as connection:
             connection.execute("SELECT 1 FROM support_tickets LIMIT 1")
+            if public_demo:
+                connection.execute("SELECT 1 FROM public_demo_limits LIMIT 1")
             # The lock is scoped to this connection and serializes worker startup.
             connection.execute("SELECT pg_advisory_lock(19826, 1)")
             _checkpointer(connection).setup()
         yield
 
     app = FastAPI(title="ResolveOps-Agent", lifespan=lifespan, max_body_size=12 * 1024)
+    if web_root := os.environ.get("RESOLVEOPS_WEB_ROOT"):
+        serve_console(app, Path(web_root))
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(
@@ -169,6 +187,8 @@ def create_app(
     def create_session(response: Response) -> SessionView:
         token = token_urlsafe(32)
         with connect() as connection:
+            if public_demo:
+                reserve_public_session(connection)
             connection.execute(
                 "INSERT INTO demo_sessions (id, customer_id, token_digest, created_at) "
                 "VALUES (%s, 1, %s, %s)",
@@ -181,7 +201,11 @@ def create_app(
     def submit_ticket(payload: SubmitTicket, credentials: Bearer) -> TicketView:
         ticket_id = uuid4()
         with connect() as connection:
-            _authenticate(connection, credentials, clock())
+            active = _authenticate(connection, credentials, clock())
+            if public_demo:
+                if payload.text not in PRESETS:
+                    raise HTTPException(422, "demo_preset_required")
+                reserve_public_action(connection, active.id, "ticket")
         intake = interpret(payload.text, run_extractor)
         with connect() as connection, connection.transaction():
             session = _authenticate(connection, credentials, clock())
@@ -204,6 +228,13 @@ def create_app(
     def resume_or_read(
         ticket_id: UUID, credentials: Bearer, choice: Decision | None
     ) -> TicketView:
+        if public_demo and choice is not None:
+            with connect() as connection:
+                active = _authenticate(connection, credentials, clock())
+                _require_ticket(
+                    connection, session_id=active.id, ticket_id=ticket_id, lock=False
+                )
+                reserve_public_action(connection, active.id, "decision")
         with connect() as connection, connection.transaction():
             session = _authenticate(connection, credentials, clock())
             _require_ticket(
