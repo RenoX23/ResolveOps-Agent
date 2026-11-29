@@ -7,10 +7,11 @@ while inspecting the evidence and workflow trace.
 
 ## Current milestone
 
-The support backend includes a deterministic refund policy, typed order reads,
-and database constraints for a session-scoped mock ledger. The PostgreSQL
-fixtures include 60 synthetic orders. The agent, approval workflow, console,
-evaluation scorecard, and public demo are subsequent milestones.
+The FastAPI backend runs a bounded LangGraph workflow over 60 synthetic orders.
+It persists pending approvals in PostgreSQL and revalidates the refund policy
+before writing to the mock ledger. The current extractor supports a documented
+offline ticket grammar. Hosted model evaluation, the console, and the public
+demo are subsequent milestones.
 
 ## Start the foundation
 
@@ -29,14 +30,40 @@ With an existing PostgreSQL installation, point `psql` at a fresh, disposable
 database using its usual connection settings and run:
 
 ```sh
-psql -X -v ON_ERROR_STOP=1 -f db/init/001_schema.sql -f db/init/002_seed.sql -f db/init/003_session_ledger.sql -f db/checks/verify.sql
+psql -X -v ON_ERROR_STOP=1 -f db/init/001_schema.sql -f db/init/002_seed.sql -f db/init/003_session_ledger.sql -f db/init/004_ticket_workflow.sql -f db/checks/verify.sql
 ```
 
-For an existing Phase 0 Compose volume, apply the new schema once:
+For an existing Compose volume, apply the missing scripts once and in order.
+Start at `003` for a Phase 0 volume or `004` for a Phase 1 volume:
 
 ```sh
 docker compose exec -T db psql -X -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/003_session_ledger.sql
+docker compose exec -T db psql -X -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/004_ticket_workflow.sql
 ```
+
+## Run the API locally
+
+Install `requirements.txt` in a Python 3.11 virtual environment. Set
+`RESOLVEOPS_DSN` to a seeded PostgreSQL database reachable from your shell,
+then run `python -m uvicorn --app-dir src resolveops.api:create_app --factory`.
+Use a native PostgreSQL database for this host command. The Compose database
+has no published host port. The API initializes its checkpoint tables on
+startup, so the local database role needs schema creation privileges.
+
+Open `http://127.0.0.1:8000/docs` to try the workflow:
+
+1. Call `POST /sessions` and authorize with the returned bearer token.
+2. Call `POST /tickets` with `{"text":"status #1001"}` for an order lookup,
+   `{"text":"refund #1002"}` for an expired refund, or
+   `{"text":"refund #1001"}` for a refund that requires approval.
+3. Use the returned ticket ID to read the status with `GET /tickets/{ticket_id}`
+   or send `{"decision":"approve"}` or `{"decision":"reject"}` to
+   `POST /tickets/{ticket_id}/decision`.
+
+Each bearer token grants access only to its own synthetic session for 24 hours.
+An identical repeat decision returns the stored result. A conflicting decision
+returns HTTP 409. To demonstrate restart recovery, stop and restart the API
+before approving a pending refund, using the same database and session token.
 
 ## Backend checks
 
@@ -51,9 +78,9 @@ python -m pytest -m "not postgres"
 ```
 
 To run the full suite, set `RESOLVEOPS_TEST_DSN` to a disposable PostgreSQL
-database initialized with the three SQL scripts and run `python -m pytest`.
-PostgreSQL integration tests create unique session records and roll back their
-writes. The Compose database has no published host port.
+database initialized with all four SQL scripts and run `python -m pytest`.
+API tests commit synthetic sessions, tickets, and checkpoint rows while testing
+restart recovery, so use a disposable database.
 
 See the [support policy and workflow](docs/refund-policy.md) for supported cases
 and release expectations.

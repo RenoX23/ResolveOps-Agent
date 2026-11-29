@@ -47,8 +47,15 @@ its recommendation. The deterministic policy owns eligibility and amount.
 Every proposed refund pauses for a session-scoped operator decision. The write
 path must check current eligibility and ownership in the same transaction that
 records approval and the mock ledger entry. Rejection produces no ledger entry.
-Concurrent or repeated decisions cannot produce multiple entries. Durable
-approvals, traces, and HTTP session authentication are subsequent milestones.
+Concurrent or repeated decisions cannot produce multiple entries. The API
+stores the approval checkpoint and ledger mutation in the same transaction.
+It authenticates against a hashed, server-generated bearer token and uses
+the resulting session ID to authorize access to the ticket before resuming.
+
+The sandbox evaluates static order timestamps against a demo clock. Each
+new session starts at the fixture reference date, and the clock advances
+with real elapsed time. This keeps the demo scenarios consistent without
+changing the policy window.
 
 The release requires a live public URL with synthetic presets, visible traces,
 and interactive approvals, plus a reproducible report comparing the agent with
