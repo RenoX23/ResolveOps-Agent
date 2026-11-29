@@ -1,6 +1,8 @@
 from collections.abc import Callable
 from datetime import datetime
-from typing import Literal, TypedDict, cast
+from operator import add
+from time import perf_counter
+from typing import Annotated, Literal, TypedDict, cast
 from uuid import UUID
 
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -9,11 +11,17 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 from psycopg import Connection
 from psycopg.rows import DictRow
-from pydantic import ValidationError
 
-from resolveops.intake import MAX_TICKET_CHARS, Extractor, Intent
+from resolveops.intake import Intake
 from resolveops.order_store import read_order, read_refund_policy
-from resolveops.policy import OrderStatus, RefundDecision, evaluate_refund
+from resolveops.policy import (
+    OrderEvidence,
+    OrderStatus,
+    RefundDecision,
+    RefundPolicy,
+    evaluate_refund,
+)
+from resolveops.telemetry import TraceEvent, event
 
 Decision = Literal["approve", "reject"]
 Status = Literal[
@@ -38,6 +46,7 @@ class TicketState(TypedDict, total=False):
     amount_paise: int | None
     policy_version: int
     decision: Decision
+    trace: Annotated[list[TraceEvent], add]
 
 
 def _policy_state(result: RefundDecision) -> TicketState:
@@ -64,28 +73,59 @@ def build_workflow(
     *,
     session_id: UUID,
     clock: Callable[[], datetime],
-    extractor: Extractor,
-    text: str = "",
+    intake: Intake | None = None,
 ) -> CompiledStateGraph[TicketState, None, TicketState, TicketState]:
     def triage(state: TicketState) -> TicketState:
-        if not 1 <= len(text) <= MAX_TICKET_CHARS:
-            return {"status": "escalated", "reason": "ticket_length_limit"}
-        try:
-            intent = Intent.model_validate(extractor(text))
-        except TimeoutError:
-            return {"status": "escalated", "reason": "extraction_timeout"}
-        except ValidationError:
-            return {"status": "escalated", "reason": "invalid_extraction"}
+        if intake is None:
+            raise RuntimeError("A new ticket requires an intake result")
+        trace = [intake.trace]
+        intent = intake.intent
+        if intent is None:
+            return {
+                "status": "escalated",
+                "reason": intake.trace["outcome"],
+                "trace": trace,
+            }
         if intent.kind == "unsupported":
-            return {"status": "escalated", "reason": "unsupported_ticket"}
+            return {
+                "status": "escalated",
+                "reason": "unsupported_ticket",
+                "trace": trace,
+            }
         if intent.order_id is None:
-            return {"status": "needs_reference", "reason": "missing_order_reference"}
+            return {
+                "status": "needs_reference",
+                "reason": "missing_order_reference",
+                "trace": trace,
+            }
         # The background checkpointer can enter pipeline mode on this connection.
         with saver.lock:
-            return review(intent.kind, intent.order_id)
+            return {**review(intent.kind, intent.order_id, trace), "trace": trace}
 
-    def review(kind: Literal["order_status", "refund"], order_id: int) -> TicketState:
-        order = read_order(connection, session_id=session_id, order_id=order_id)
+    def order_lookup(
+        order_id: int, trace: list[TraceEvent], *, lock: bool = False
+    ) -> OrderEvidence | None:
+        start = perf_counter()
+        order = read_order(
+            connection, session_id=session_id, order_id=order_id, lock=lock
+        )
+        trace.append(event("order_lookup", "found" if order else "unavailable", start))
+        return order
+
+    def policy_lookup(
+        version: int, trace: list[TraceEvent], *, lock: bool = False
+    ) -> RefundPolicy | None:
+        start = perf_counter()
+        policy = read_refund_policy(connection, version=version, lock=lock)
+        trace.append(
+            event("policy_lookup", "found" if policy else "unavailable", start)
+        )
+        return policy
+
+    def review(
+        kind: Literal["order_status", "refund"], order_id: int, trace: list[TraceEvent]
+    ) -> TicketState:
+        order = order_lookup(order_id, trace)
         if order is None:
             return {"status": "unavailable", "reason": "order_unavailable"}
         evidence: TicketState = {
@@ -94,7 +134,7 @@ def build_workflow(
         }
         if kind == "order_status":
             return {"status": "order_status", "reason": "order_found", **evidence}
-        policy = read_refund_policy(connection, version=POLICY_VERSION)
+        policy = policy_lookup(POLICY_VERSION, trace)
         if policy is None:
             return {"status": "escalated", "reason": "policy_unavailable", **evidence}
         return {
@@ -109,25 +149,25 @@ def build_workflow(
     def approval(state: TicketState) -> TicketState:
         # The graph re-enters this node on resume. Keep all writes after interrupt().
         choice = cast(Decision, interrupt("refund_approval_required"))
+        trace = [event("operator_decision", choice, perf_counter())]
         if choice == "reject":
             return {
                 "status": "rejected",
                 "decision": choice,
                 "reason": "operator_rejected",
+                "trace": trace,
             }
         if choice != "approve":
             raise ValueError("Unsupported approval decision")
         with saver.lock:
-            return record_approval(state)
+            return {**record_approval(state, trace), "trace": trace}
 
-    def record_approval(state: TicketState) -> TicketState:
+    def record_approval(state: TicketState, trace: list[TraceEvent]) -> TicketState:
         choice: Decision = "approve"
         order_id = state["order_id"]
         version = state["policy_version"]
-        order = read_order(
-            connection, session_id=session_id, order_id=order_id, lock=True
-        )
-        policy = read_refund_policy(connection, version=version, lock=True)
+        order = order_lookup(order_id, trace, lock=True)
+        policy = policy_lookup(version, trace, lock=True)
         evidence: TicketState = {
             "order_status": order.status if order is not None else None
         }
@@ -150,6 +190,7 @@ def build_workflow(
                 "amount_paise": None,
                 **evidence,
             }
+        start = perf_counter()
         inserted = connection.execute(
             """
             INSERT INTO mock_refund_ledger
@@ -160,6 +201,9 @@ def build_workflow(
             """,
             (order_id, current.amount_paise, version, session_id),
         ).fetchone()
+        trace.append(
+            event("ledger_write", "recorded" if inserted else "already_recorded", start)
+        )
         if inserted is None:
             return {
                 "status": "already_refunded",

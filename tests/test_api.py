@@ -124,6 +124,15 @@ def test_restart_and_retried_decisions(dsn: str) -> None:
         first = after.post(path, headers=headers, json={"decision": "approve"})
         assert first.status_code == 200, first.text
         assert first.json()["status"] == "refunded"
+        assert [event["operation"] for event in first.json()["trace"]] == [
+            "extract",
+            "order_lookup",
+            "policy_lookup",
+            "operator_decision",
+            "order_lookup",
+            "policy_lookup",
+            "ledger_write",
+        ]
         retry = after.post(path, headers=headers, json={"decision": "approve"})
         assert retry.json() == first.json()
         assert decide(after, headers, approve_ticket, "reject") == 409
@@ -186,11 +195,12 @@ def test_checkpoint_failure_rolls_back_ledger(
     ) -> RunnableConfig:
         if checkpoint["channel_values"].get("status") == "refunded":
             assert isinstance(saver.conn, psycopg.Connection)
-            assert saver.conn.execute(
-                "SELECT 1 FROM mock_refund_ledger "
-                "JOIN support_tickets USING (session_id) WHERE support_tickets.id = %s",
-                (ticket,),
-            ).fetchone()
+            with saver.lock:
+                assert saver.conn.execute(
+                    "SELECT 1 FROM mock_refund_ledger "
+                    "JOIN support_tickets USING (session_id) WHERE support_tickets.id = %s",
+                    (ticket,),
+                ).fetchone()
             raise psycopg.OperationalError("injected checkpoint failure")
         return original_put(saver, config, checkpoint, metadata, versions)
 
@@ -284,4 +294,5 @@ def test_invalid_extractor_output_and_timeout_escalate(dsn: str) -> None:
             assert response.status_code == 201
             assert response.json()["status"] == "escalated"
             assert response.json()["reason"] == reason
+            assert text not in response.text
             assert ledger_count(dsn, str(response.json()["ticket_id"])) == 0

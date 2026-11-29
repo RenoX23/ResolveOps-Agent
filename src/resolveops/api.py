@@ -22,8 +22,10 @@ from psycopg.errors import QueryCanceled
 from psycopg.rows import DictRow, class_row, dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
-from resolveops.intake import MAX_TICKET_CHARS, Extractor, extract_preset
+from resolveops.hosted import GroqExtractor
+from resolveops.intake import MAX_TICKET_CHARS, Extractor, extract_preset, interpret
 from resolveops.policy import OrderStatus
+from resolveops.telemetry import TraceEvent
 from resolveops.workflow import Decision, Status, build_workflow
 
 _BEARER = HTTPBearer(auto_error=False)
@@ -60,6 +62,7 @@ class TicketView(BaseModel):
     amount_paise: int | None = None
     policy_version: int | None = None
     decision: Decision | None = None
+    trace: list[TraceEvent] = Field(default_factory=list)
 
 
 Bearer = Annotated[HTTPAuthorizationCredentials | None, Depends(_BEARER)]
@@ -102,15 +105,28 @@ def _config(ticket_id: UUID) -> RunnableConfig:
     return {"configurable": {"thread_id": str(ticket_id)}, "recursion_limit": 5}
 
 
+def _configured_extractor() -> Extractor:
+    mode = os.environ.get("RESOLVEOPS_INTAKE", "preset")
+    if mode == "preset":
+        return extract_preset
+    if mode != "groq":
+        raise RuntimeError("RESOLVEOPS_INTAKE must be preset or groq")
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("GROQ_API_KEY is required for groq intake")
+    return GroqExtractor(key)
+
+
 def create_app(
     dsn: str | None = None,
     *,
-    extractor: Extractor = extract_preset,
+    extractor: Extractor | None = None,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> FastAPI:
     database = dsn or os.environ.get("RESOLVEOPS_DSN")
     if not database:
         raise RuntimeError("Set RESOLVEOPS_DSN to an initialized PostgreSQL database")
+    run_extractor = extractor if extractor is not None else _configured_extractor()
 
     def connect() -> Connection[DictRow]:
         return psycopg.connect(
@@ -164,6 +180,9 @@ def create_app(
     @app.post("/tickets", status_code=201)
     def submit_ticket(payload: SubmitTicket, credentials: Bearer) -> TicketView:
         ticket_id = uuid4()
+        with connect() as connection:
+            _authenticate(connection, credentials, clock())
+        intake = interpret(payload.text, run_extractor)
         with connect() as connection, connection.transaction():
             session = _authenticate(connection, credentials, clock())
             connection.execute(
@@ -175,8 +194,7 @@ def create_app(
                 _checkpointer(connection),
                 session_id=session.id,
                 clock=lambda: _FIXTURE_NOW + (clock() - session.created_at),
-                extractor=extractor,
-                text=payload.text,
+                intake=intake,
             )
             graph.invoke({"status": "escalated"}, _config(ticket_id), durability="sync")
             return TicketView(
@@ -199,7 +217,6 @@ def create_app(
                 _checkpointer(connection),
                 session_id=session.id,
                 clock=lambda: _FIXTURE_NOW + (clock() - session.created_at),
-                extractor=extractor,
             )
             config = _config(ticket_id)
             snapshot = graph.get_state(config)
