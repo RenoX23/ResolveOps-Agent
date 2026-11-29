@@ -20,6 +20,8 @@ jobs:
         working-directory: web
       - run: npm run lint
         working-directory: web
+      - run: npm run check
+        working-directory: web
       - run: npm exec -- playwright install --with-deps chromium
         working-directory: web
       - run: docker compose config --quiet

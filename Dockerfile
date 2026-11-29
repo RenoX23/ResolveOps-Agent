@@ -2,7 +2,9 @@ FROM node:24.22.1-bookworm-slim AS frontend
 WORKDIR /build
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web/ ./
+COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/src/ ./src/
+COPY web/public/ ./public/
 RUN npm run build
 
 FROM python:3.11.15-slim-bookworm

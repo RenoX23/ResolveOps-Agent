@@ -4,6 +4,10 @@
 .venv
 .env
 .env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
 **/__pycache__
 **/node_modules
 **/dist

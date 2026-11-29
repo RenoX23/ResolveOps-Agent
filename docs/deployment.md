@@ -34,11 +34,13 @@ to exercise the same request boundaries as the release.
    string from the database dashboard and disable pooling for this string.
    Keep TLS enabled, such as with `sslmode=require`.
    Startup migration locks are scoped to a database session.
-2. In Render, create a Blueprint from `RenoX23/ResolveOps-Agent`, select the
-   audited candidate on `main`, and set `RESOLVEOPS_DSN` in the secret field.
+2. Verify that `main` points at the audited candidate. In Render, create a
+   Blueprint from `RenoX23/ResolveOps-Agent` and set `RESOLVEOPS_DSN` in the
+   secret field.
    Use the Docker runtime defined in `render.yaml`. The startup step applies
    each migration once, then starts the console and API. Automatic deploys are
-   disabled so later releases can use independently audited commits.
+   disabled. For later releases, use **Manual Deploy → Deploy a specific
+   commit** and select the audited revision. [Render deploy controls](https://render.com/docs/deploys#deploying-a-specific-commit)
 3. After deployment, check `/health` and open the assigned URL. Run a status
    lookup, approve and reject in separate browser sessions, inspect the trace,
    verify reload recovery, and confirm the public route rejects off-preset
