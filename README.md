@@ -1,5 +1,7 @@
 # ResolveOps-Agent
 
+[Open the live Support Console](https://resolveops-agent.vercel.app/)
+
 ResolveOps-Agent is a portfolio project for investigating synthetic e-commerce
 support tickets. The planned console will let visitors look up an order, check a
 refund against a documented policy, and approve or reject a simulated refund

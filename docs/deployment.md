@@ -29,6 +29,10 @@ to exercise the same request boundaries as the release.
 
 ## Public deployment
 
+The [public console](https://resolveops-agent.vercel.app/) runs audited
+revision `513e695`. On 29 November 2026, `/health` returned `ok` and the
+six browser checks passed against the production URL.
+
 1. Create a dedicated, empty PostgreSQL database with a direct TLS connection.
    Use PostgreSQL 17 or 18. Neon is one option. Copy the direct connection
    string from the database dashboard and disable pooling for this string.
