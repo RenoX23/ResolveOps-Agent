@@ -1,0 +1,46 @@
+# Support and refund policy
+
+The v1 sandbox covers order status and whole-order refunds for one fictional
+store. A refund is a write to a simulated ledger in the visitor's own session.
+
+## Policy v1
+
+Use the order's verified state and a server clock. Store prices in integer paise.
+
+| Case | Expected outcome |
+| --- | --- |
+| In-scope order status request | Return the stored status with the order reference |
+| Missing order reference | Ask for the reference before retrieving an order |
+| Unknown or out-of-scope order | Return the same unavailable result without disclosing ownership |
+| Paid order delivered between now and 14 elapsed days ago, inclusive | Propose a refund for the full paid amount if no refund was recorded |
+| Delivered over 14 elapsed days ago | Deny the refund and explain the window |
+| Unpaid order | Deny the refund |
+| Paid order with no delivery yet | Escalate for manual review |
+| Missing, inconsistent, or future delivery evidence | Escalate without proposing a refund |
+| Refund already recorded | Report the existing outcome without creating a second entry |
+
+Evaluate the time boundary in UTC at full timestamp precision. If the paid amount
+or delivery evidence is inconsistent, escalate. The supplied amount, timestamps,
+and policy version come from trusted application data.
+
+For example, at 2026-01-21 00:00:00 UTC a paid order delivered at
+2026-01-07 00:00:00 UTC is within the window. At the same evaluation time,
+a delivery one microsecond earlier is outside it.
+
+## Workflow boundaries
+
+FastAPI establishes the demo session and customer context. A bounded LangGraph
+workflow extracts intent, invokes typed tools, and shows the evidence supporting
+its recommendation. The deterministic policy owns eligibility and amount.
+
+Every proposed refund pauses for a session-scoped operator decision. The write
+path must check current eligibility and ownership in the same transaction that
+records approval and the mock ledger entry. Rejection produces no ledger entry.
+Concurrent or repeated decisions cannot produce multiple entries. Durable
+approval state, traces, and session isolation are implemented and verified in
+later milestones.
+
+The release requires a live public URL with synthetic presets, visible traces,
+and interactive approvals, plus a reproducible report comparing the agent with
+a deterministic baseline on at least 30 labeled cases. Live model runs and
+offline evaluation runs are reported separately.
