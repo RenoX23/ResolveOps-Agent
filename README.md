@@ -9,9 +9,13 @@ while inspecting the evidence and workflow trace.
 
 The FastAPI backend runs a bounded LangGraph workflow over 60 synthetic orders.
 It persists pending approvals in PostgreSQL and revalidates the refund policy
-before writing to the mock ledger. The current extractor supports a documented
-offline ticket grammar. Hosted model evaluation, the console, and the public
-demo are subsequent milestones.
+before writing to the mock ledger. The API returns a redacted trace and can run
+with a local preset grammar or a hosted structured model. The interactive
+console and public demo are subsequent milestones.
+
+Hosted intake passed 32 of 36 paired synthetic cases, versus 23 for the
+deterministic baseline. The [scorecard](docs/evaluation.md#results) describes
+the methodology, observed failures, and measured latency.
 
 ## Start the foundation
 
@@ -65,6 +69,11 @@ An identical repeat decision returns the stored result. A conflicting decision
 returns HTTP 409. To demonstrate restart recovery, stop and restart the API
 before approving a pending refund, using the same database and session token.
 
+The default intake mode is `preset`. To opt in to hosted inference, set
+`RESOLVEOPS_INTAKE=groq` and provide `GROQ_API_KEY` as a process environment
+variable. Use synthetic text in this mode because the ticket text is sent to
+Groq. The application stores only the workflow outcome and redacted trace.
+
 ## Backend checks
 
 With Python 3.11 in an active virtual environment:
@@ -83,4 +92,5 @@ API tests commit synthetic sessions, tickets, and checkpoint rows while testing
 restart recovery, so use a disposable database.
 
 See the [support policy and workflow](docs/refund-policy.md) for supported cases
-and release expectations.
+and the [evaluation and scorecard](docs/evaluation.md) for evidence and
+reproduction commands.
