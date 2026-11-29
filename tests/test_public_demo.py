@@ -91,9 +91,19 @@ def test_public_session_budget_blocks_over_limit(dsn: str) -> None:
             "CREATE TEMP TABLE public_demo_limits (LIKE public.public_demo_limits INCLUDING ALL)"
         )
         reserve_public_session(conn)
-        conn.execute(
-            "UPDATE public_demo_limits SET used = 12, minute_started = now() + interval '1 minute'"
-        )
+        newer = conn.execute(
+            "UPDATE public_demo_limits SET minute_started = now() + interval '1 minute' "
+            "RETURNING minute_started"
+        ).fetchone()
+        assert newer is not None
+        reserve_public_session(conn)
+        assert conn.execute(
+            "SELECT minute_started, used FROM public_demo_limits"
+        ).fetchone() == {
+            "minute_started": newer["minute_started"],
+            "used": 2,
+        }
+        conn.execute("UPDATE public_demo_limits SET used = 12")
         with pytest.raises(HTTPException) as blocked:
             reserve_public_session(conn)
         assert blocked.value.status_code == 429

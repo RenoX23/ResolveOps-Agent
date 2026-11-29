@@ -17,7 +17,7 @@ def reserve_public_session(connection: Connection[DictRow]) -> None:
         INSERT INTO public_demo_limits (scope, minute_started, used)
         VALUES ('session', date_trunc('minute', statement_timestamp()), 1)
         ON CONFLICT (scope) DO UPDATE
-            SET minute_started = EXCLUDED.minute_started,
+            SET minute_started = GREATEST(public_demo_limits.minute_started, EXCLUDED.minute_started),
                 used = CASE WHEN public_demo_limits.minute_started < EXCLUDED.minute_started
                             THEN 1 ELSE public_demo_limits.used + 1 END
         WHERE public_demo_limits.minute_started < EXCLUDED.minute_started
