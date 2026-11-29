@@ -7,22 +7,37 @@ while inspecting the evidence and workflow trace.
 
 ## Current milestone
 
-The FastAPI backend runs a bounded LangGraph workflow over 60 synthetic orders.
-It persists pending approvals in PostgreSQL and revalidates the refund policy
-before writing to the mock ledger. The API returns a redacted trace and can run
-with a local preset grammar or a hosted structured model. The interactive
-console and public demo are subsequent milestones.
+The Support Console runs a bounded LangGraph workflow over 60 synthetic orders.
+It shows the order, refund policy decision, and redacted trace from the API.
+Pending approvals survive a reload or server restart. The app revalidates the
+order and policy before an approved mock refund is recorded.
+
+![ResolveOps console showing a pending simulated refund, order evidence, and workflow trace](docs/console-preview.webp)
 
 Hosted intake passed 32 of 36 paired synthetic cases, versus 23 for the
 deterministic baseline. The [scorecard](docs/evaluation.md#results) describes
 the methodology, observed failures, and measured latency.
 
-## Start the foundation
+## Run the console
+
+With Docker and Compose available:
+
+```sh
+docker compose up --build --wait
+```
+
+Open `http://localhost:8000`. Choose **Refund review**, run the ticket,
+and inspect the receipt before approving or rejecting. Other presets cover
+delivery status, policy denial, and escalation. The console handles synthetic
+data and simulated refunds. See the [deployment runbook](docs/deployment.md)
+for volume upgrades, configuration, and public hosting.
+
+## Database setup
 
 With Docker and Compose available, run from the repository root:
 
 ```sh
-docker compose up -d --wait
+docker compose up -d --wait db
 docker compose exec -T db psql -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /checks/verify.sql
 ```
 
@@ -34,15 +49,16 @@ With an existing PostgreSQL installation, point `psql` at a fresh, disposable
 database using its usual connection settings and run:
 
 ```sh
-psql -X -v ON_ERROR_STOP=1 -f db/init/001_schema.sql -f db/init/002_seed.sql -f db/init/003_session_ledger.sql -f db/init/004_ticket_workflow.sql -f db/checks/verify.sql
+psql -X -v ON_ERROR_STOP=1 -f db/init/001_schema.sql -f db/init/002_seed.sql -f db/init/003_session_ledger.sql -f db/init/004_ticket_workflow.sql -f db/init/005_public_demo.sql -f db/checks/verify.sql
 ```
 
-For an existing Compose volume, apply the missing scripts once and in order.
-Start at `003` for a Phase 0 volume or `004` for a Phase 1 volume:
+For an existing Compose volume, start only the database with
+`docker compose up -d --wait db`. Apply missing scripts once and in order:
 
 ```sh
 docker compose exec -T db psql -X -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/003_session_ledger.sql
 docker compose exec -T db psql -X -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/004_ticket_workflow.sql
+docker compose exec -T db psql -X -U resolveops -d resolveops -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/005_public_demo.sql
 ```
 
 ## Run the API locally
@@ -87,9 +103,14 @@ python -m pytest -m "not postgres"
 ```
 
 To run the full suite, set `RESOLVEOPS_TEST_DSN` to a disposable PostgreSQL
-database initialized with all four SQL scripts and run `python -m pytest`.
+database initialized with all five SQL scripts and run `python -m pytest`.
 API tests commit synthetic sessions, tickets, and checkpoint rows while testing
 restart recovery, so use a disposable database.
+
+With the Compose app running, run `npm ci`,
+`npm exec -- playwright install chromium`, and `npm run test:e2e` from
+`web/` to verify the browser workflow. Frontend checks are `npm run lint`
+and `npm run build`.
 
 See the [support policy and workflow](docs/refund-policy.md) for supported cases
 and the [evaluation and scorecard](docs/evaluation.md) for evidence and

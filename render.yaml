@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: resolveops-agent
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: main
+    autoDeployTrigger: 'off'
+    healthCheckPath: /health
+    envVars:
+      - key: RESOLVEOPS_BOOTSTRAP
+        value: '1'
+      - key: RESOLVEOPS_DSN
+        sync: false
