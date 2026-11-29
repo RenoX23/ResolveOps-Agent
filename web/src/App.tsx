@@ -3,7 +3,7 @@ import {
   FileCheck2, FileText, GitBranch, Inbox, Moon, Package, PackageCheck, RotateCcw,
   ShieldCheck, Sun, Wallet, X,
 } from 'lucide-react'
-import { type FormEvent, type RefObject, useEffect, useState } from 'react'
+import { type FormEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Ticket, type TraceEvent } from './api'
 import mark from './assets/mark.svg'
 import parcel from './assets/parcel.webp'
@@ -168,6 +168,15 @@ export function App() {
   const { ticket, activity, problem, uncertain, heading, run, decide, refresh, reset, hasSession } = useWorkspace()
   const scenario = scenarios[selection] ?? scenarios[0]
   const pending = ticket?.status === 'pending_approval'
+  const runButton = useRef<HTMLButtonElement>(null)
+  const focusAfterReset = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!hasSession && focusAfterReset.current) {
+      focusAfterReset.current = false
+      runButton.current?.focus()
+    }
+  }, [hasSession])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -212,9 +221,9 @@ export function App() {
                 className="button outline reset-demo"
                 disabled={Boolean(activity)}
                 onClick={() => {
+                  focusAfterReset.current = true
                   reset()
                   setSelection(0)
-                  document.getElementById('run-ticket')?.focus()
                 }}
               >
                 <RotateCcw size={16} /> New demo
@@ -264,7 +273,7 @@ export function App() {
               </fieldset>
               <div className="ticket-preview"><span>Ticket text</span><code>{scenario.text}</code></div>
               <button
-                id="run-ticket"
+                ref={runButton}
                 className={`button run ${pending ? 'secondary' : 'primary'}`}
                 disabled={Boolean(activity) || pending}
                 aria-describedby={pending ? 'pending-guidance' : undefined}

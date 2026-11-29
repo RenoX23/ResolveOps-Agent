@@ -29,6 +29,10 @@ test('runs an eligible refund, restores it, and records approval', async ({ page
   await page.getByRole('button', { name: 'Run ticket' }).click()
   await page.getByRole('button', { name: 'Reject', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Refund proposal rejected' })).toBeVisible()
+  await page.getByRole('button', { name: 'Run ticket' }).click()
+  await expect(pending).toBeVisible()
+  await page.getByRole('button', { name: 'New demo' }).click()
+  await expect(page.getByRole('button', { name: 'Run ticket' })).toBeFocused()
   expect(consoleErrors).toEqual([])
 })
 
