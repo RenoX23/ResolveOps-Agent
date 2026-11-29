@@ -34,6 +34,12 @@ a delivery one microsecond earlier is outside it.
 
 ## Workflow boundaries
 
+Demo sessions may use the same read-only synthetic customer fixtures. Each
+session sees refund records only for that session. Order lookup requires a
+server-established session ID. The database enforces one full-amount ledger
+entry per order per session and checks that the order and session belong to
+the same customer.
+
 FastAPI establishes the demo session and customer context. A bounded LangGraph
 workflow extracts intent, invokes typed tools, and shows the evidence supporting
 its recommendation. The deterministic policy owns eligibility and amount.
@@ -42,8 +48,7 @@ Every proposed refund pauses for a session-scoped operator decision. The write
 path must check current eligibility and ownership in the same transaction that
 records approval and the mock ledger entry. Rejection produces no ledger entry.
 Concurrent or repeated decisions cannot produce multiple entries. Durable
-approval state, traces, and session isolation are implemented and verified in
-later milestones.
+approvals, traces, and HTTP session authentication are subsequent milestones.
 
 The release requires a live public URL with synthetic presets, visible traces,
 and interactive approvals, plus a reproducible report comparing the agent with
