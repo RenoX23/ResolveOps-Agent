@@ -18,7 +18,8 @@ BEGIN
         GROUP BY customers.id
         HAVING count(*) FILTER (
             WHERE status = 'delivered' AND paid_amount_paise > 0
-              AND delivered_at >= TIMESTAMPTZ '2026-01-21 00:00:00+00' - INTERVAL '336 hours'
+              AND delivered_at BETWEEN TIMESTAMPTZ '2026-01-21 00:00:00+00' - INTERVAL '336 hours'
+                                   AND TIMESTAMPTZ '2026-01-21 00:00:00+00'
         ) <> 1
         OR count(*) FILTER (
             WHERE status = 'delivered' AND paid_amount_paise > 0

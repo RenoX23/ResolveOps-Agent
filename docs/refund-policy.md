@@ -23,6 +23,11 @@ Evaluate the time boundary in UTC at full timestamp precision. If the paid amoun
 or delivery evidence is inconsistent, escalate. The supplied amount, timestamps,
 and policy version come from trusted application data.
 
+For refund requests, resolve the order reference and its scope first. Then
+check for an existing refund, invalid evidence, an unpaid order, and an
+undelivered paid order, in that order. Apply the delivery window only if none
+of those checks resolves the request.
+
 For example, at 2026-01-21 00:00:00 UTC a paid order delivered at
 2026-01-07 00:00:00 UTC is within the window. At the same evaluation time,
 a delivery one microsecond earlier is outside it.
