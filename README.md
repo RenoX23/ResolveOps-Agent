@@ -2,10 +2,14 @@
 
 [**Try the live console**](https://resolveops-agent.vercel.app/) · [Evaluation](docs/evaluation.md#results) · [Deployment](docs/deployment.md)
 
-ResolveOps turns an e-commerce support ticket into an auditable decision. The
-console shows the order, the refund policy, and the operations that led to the
-result. When a refund is eligible, an operator must approve it before the
-system records a simulated ledger entry.
+Support teams need order context and policy checks before deciding whether a
+refund is appropriate. ResolveOps turns that investigation into an auditable
+decision. The console shows the order, policy, and operations behind the result.
+An eligible refund requires operator approval before a simulated ledger entry
+is recorded.
+
+The public demo uses four preset tickets. Groq-powered free-text intake is
+evaluated separately and is not enabled in the public console.
 
 ## Try the workflow
 
@@ -37,9 +41,10 @@ flowchart LR
     W --> L[Mock ledger]
 ```
 
-- **The application owns the policy.** Parameterized queries limit reads to the
-  authenticated demo session. Deterministic rules decide refund eligibility
-  and amount. Intake can propose a review, and the operator controls the write.
+- **The application owns the policy.** Hosted intake extracts intent and order
+  references. Parameterized queries scope reads to the authenticated demo
+  session, deterministic rules decide refund eligibility and amount, and an
+  operator authorizes the simulated write.
 - **Approval survives a restart.** PostgreSQL stores the checkpoint. The API
   revalidates current order evidence on approval. The checkpoint and ledger
   write commit together. Row locking and a uniqueness constraint protect
@@ -58,9 +63,10 @@ PostgreSQL stores workflow state. Docker Compose runs the same workflow locally.
 | Groq GPT-OSS 20B | 32/36 | Hosted intake on the same cases |
 | Offline replay | 40/40 | Workflow behavior with labeled intake and mocked failures |
 
-The evaluated sessions recorded zero unauthorized writes or detected scope
-violations. The hosted model still proposed two refunds that should have
-escalated. Neither reached the ledger. The public demo uses presets.
+On the 12 natural-language cases, the hosted model passed 11 and the rules
+baseline passed 2. Across the evaluated sessions, there were zero unauthorized
+writes or detected scope violations. The hosted model still proposed two
+refunds that should have escalated. Neither reached the ledger.
 See the [scorecard](docs/evaluation.md) for the test set, latency, and
 reproduction commands.
 
@@ -70,6 +76,14 @@ reproduction commands.
 docker compose up --build --wait
 ```
 
-Open [localhost:8000](http://localhost:8000). CI runs backend checks, offline
-replay, and Playwright browser flows. See the [CI workflow](.github/workflows/foundation.yml),
+Open [localhost:8000](http://localhost:8000). To run the database-independent
+backend tests in a Python 3.11 virtual environment:
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest -m "not postgres"
+```
+
+CI also runs PostgreSQL integration checks, offline replay, and Playwright
+browser flows. See the [CI workflow](.github/workflows/foundation.yml),
 [refund policy](docs/refund-policy.md), and [deployment runbook](docs/deployment.md).
